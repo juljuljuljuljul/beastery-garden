@@ -139,6 +139,7 @@ body.phone #fmts{margin-left:6px;gap:3px}body.phone #fmts button{padding:6px 7px
   <div id="lay"><div><b class="a"></b><b class="b"></b></div></div>
   <div id="menu" role="toolbar" aria-label="Selected drawing">
     <button id="mDel" aria-label="Delete"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 7h16M9 7V4.5h6V7M6.5 7l1 13h9l1-13M12 11v5"/></svg></button>
+    <button id="mDup" aria-label="Duplicate"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" stroke-linecap="round"><path d="M15 3.5H6A2.5 2.5 0 0 0 3.5 6v9"/><rect x="8" y="8" width="12.5" height="12.5" rx="2.5"/><path d="M14.25 11.5v5.5M11.5 14.25h5.5"/></svg></button>
     <button id="mFlip" aria-label="Flip"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><path d="M12 3v18" stroke-dasharray="2 2.2"/><path d="M9 6L3 18h6z" fill="currentColor"/><path d="M15 6l6 12h-6z"/></svg></button>
     <button id="mUp" aria-label="Bring forward"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"><rect x="3.5" y="9.5" width="11" height="11" rx="2.5"/><rect x="9.5" y="3.5" width="11" height="11" rx="2.5" fill="currentColor"/></svg></button>
     <button id="mDown" aria-label="Send backward"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"><rect x="9.5" y="3.5" width="11" height="11" rx="2.5" fill="currentColor"/><rect x="3.5" y="9.5" width="11" height="11" rx="2.5" fill="#ece6dc"/></svg></button>
@@ -401,6 +402,7 @@ let wT;
 const remove = id => { pcs = pcs.filter(p => p.id !== id); if (selId === id) selId = null; render(true); commit(); };
 const move = dir => { const p = pc(selId); if (!p) return; const i = pcs.indexOf(p), j = i + dir; if (j < 0 || j >= pcs.length) return; pcs.splice(i, 1); pcs.splice(j, 0, p); render(); commit(); };
 $('mDel').onclick = () => remove(selId);
+$('mDup').onclick = () => { const p = pc(selId); if (!p) return; const d = W * .035, q = { ...p, id: nid++, x: p.x + d, y: p.y + d }; pcs.push(q); selId = q.id; render(); commit(); };
 $('mFlip').onclick = () => { const p = pc(selId); if (!p) return; p.f = !p.f; render(); commit(); };
 $('mUp').onclick = () => move(1);
 $('mDown').onclick = () => move(-1);
@@ -409,6 +411,7 @@ addEventListener('keydown', e => {
   if (!selId || $('drawer').classList.contains('on')) return;
   if (e.key === 'Delete' || e.key === 'Backspace') { e.preventDefault(); remove(selId); }
   else if (e.key.toLowerCase() === 'f' && !e.metaKey && !e.ctrlKey) $('mFlip').click();
+  else if (e.key.toLowerCase() === 'd' && (e.metaKey || e.ctrlKey)) { e.preventDefault(); $('mDup').click(); }
   else if (e.key === ']') move(1); else if (e.key === '[') move(-1);
   else if (e.key === 'Escape') { selId = null; showSel(); }
 });
