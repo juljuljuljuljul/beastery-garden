@@ -24,6 +24,7 @@ svg{display:block}
 .ic:hover{background:#ffffff10}
 .ic:disabled{opacity:.3;cursor:default;background:none}
 #top .sp{flex:1}
+#mute{margin-right:6px}#mute .x{display:none}#mute[aria-pressed="true"] .x{display:inline}#mute[aria-pressed="true"] .w1,#mute[aria-pressed="true"] .w2{display:none}
 #save{font:400 13px/1 var(--mono);letter-spacing:.12em;padding:11px 16px;border-radius:999px;background:var(--red);color:#fff}
 #save:disabled{background:#2a2f2b;color:#6d6a64;cursor:default}
 #save .i{display:none}
@@ -129,6 +130,7 @@ body.phone #fmts{margin-left:6px;gap:3px}body.phone #fmts button{padding:6px 7px
   <button class="ic" id="clear" aria-label="Clear everything" disabled><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" stroke-linecap="round"><path d="M9 20h11"/><path d="M4.6 14.9l8.8-8.8a1.5 1.5 0 0 1 2.1 0l3.4 3.4a1.5 1.5 0 0 1 0 2.1L12 18.5 9 20l-4.4-4.4a.8.8 0 0 1 0-.7z"/><path d="M9 10.5l5.5 5.5"/></svg></button>
   <div id="fmts" role="group" aria-label="Picture format"></div>
   <div class="sp"></div>
+  <button class="ic" id="mute" aria-label="Mute sound" aria-pressed="false"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" stroke-linecap="round"><path d="M4 9h4l5-4v14l-5-4H4z"/><path class="w1" d="M16.5 8.5a5 5 0 0 1 0 7"/><path class="w2" d="M19 6a8.5 8.5 0 0 1 0 12"/><path class="x" d="M16 9l6 6M22 9l-6 6"/></svg></button>
   <button id="save" disabled aria-label="Download"><span class="t">DOWNLOAD</span><svg class="i" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4v11M7 10.5l5 5 5-5M5 19.5h14"/></svg></button>
 </div>
 
@@ -462,6 +464,45 @@ $('outx').onclick = () => $('out').classList.remove('on');
   fill(); fit(); ui(); setTimeout(openDrawer, 250);       // an empty frame starts with the drawer open
 }
 }
+// sound: the same layered garden sound, starting at the first tap or key press (browsers need one)
+const SOUND = [
+  { files: ['garden'], vol: .45 },
+  { files: ['s_forest'], vol: .6 },
+  { files: ['s_leaves2', 's_leaves3'], vol: .6 },
+  { files: ['s_crack2', 's_crack3'], vol: .6 },
+];
+const AC = window.AudioContext || window.webkitAudioContext;
+const actx = AC ? new AC() : null;
+const master = actx && actx.createGain();
+if (master) master.connect(actx.destination);
+const getBuf = f => fetch(`a/${f}.mp3`).then(r => r.arrayBuffer()).then(b => new Promise((ok, no) => actx.decodeAudioData(b, ok, no)));
+const join = bufs => {
+  if (bufs.length === 1) return bufs[0];
+  const len = bufs.reduce((n, b) => n + b.length, 0), ch = Math.max(...bufs.map(b => b.numberOfChannels));
+  const out = actx.createBuffer(ch, len, bufs[0].sampleRate);
+  for (let c = 0; c < ch; c++) { let o = 0; bufs.forEach(b => { out.getChannelData(c).set(b.getChannelData(Math.min(c, b.numberOfChannels - 1)), o); o += b.length; }); }
+  return out;
+};
+let heldBufs = null, soundOn = false;
+if (actx) Promise.all(SOUND.map(t => Promise.all(t.files.map(getBuf)).then(join).catch(() => null)))
+  .then(b => { if (b.some(Boolean)) { heldBufs = b; wake(); } });
+const startSound = bufs => {
+  if (!bufs || soundOn) return; soundOn = true;
+  const at = actx.currentTime + .05;
+  bufs.forEach((buf, i) => { if (!buf) return; const src = actx.createBufferSource(), g = actx.createGain(); src.buffer = buf; src.loop = true; g.gain.value = SOUND[i].vol; src.connect(g).connect(master); src.start(at); });
+};
+function wake() { if (!actx || !heldBufs) return; if (actx.state !== 'running') actx.resume().then(() => { if (actx.state === 'running') startSound(heldBufs); }).catch(() => {}); else startSound(heldBufs); }
+['pointerdown', 'keydown', 'touchstart'].forEach(ev => addEventListener(ev, wake, { capture: true, passive: true }));
+document.addEventListener('visibilitychange', () => { if (!document.hidden) wake(); });
+const muteBtn = document.getElementById('mute');
+let muted = false;
+try { muted = localStorage.getItem('mg-muted') === '1'; } catch (e) {}
+const applyMute = () => {
+  muteBtn.setAttribute('aria-pressed', muted); muteBtn.setAttribute('aria-label', muted ? 'Play sound' : 'Mute sound');
+  if (master) master.gain.setTargetAtTime(muted ? 0 : 1, actx.currentTime, .15);
+};
+applyMute();
+muteBtn.onclick = () => { muted = !muted; applyMute(); try { localStorage.setItem('mg-muted', muted ? '1' : '0'); } catch (e) {} };
 </script>
 </body>
 </html>
