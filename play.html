@@ -27,13 +27,17 @@ svg{display:block}
 #save{font:400 13px/1 var(--mono);letter-spacing:.12em;padding:11px 16px;border-radius:999px;background:var(--red);color:#fff}
 #save:disabled{background:#2a2f2b;color:#6d6a64;cursor:default}
 #save .i{display:none}
-body.phone #save{width:44px;height:44px;padding:0;display:grid;place-items:center}
+body.phone #save{padding:0;display:grid;place-items:center}
 body.phone #save .t{display:none}body.phone #save .i{display:block}
 #fmts{display:flex;gap:4px;margin-left:10px}
 #fmts button{padding:7px 10px;border-radius:999px;border:1px solid #ece6dc26;color:var(--dim);font-size:12px;letter-spacing:.04em;line-height:1}
 #fmts button:hover{color:var(--ink)}
 #fmts button[aria-pressed=true]{background:var(--ink);border-color:var(--ink);color:#060807}
-body.phone #fmts{margin-left:4px}body.phone #fmts button{padding:7px 8px;font-size:11px}
+body.phone #top{gap:0}
+body.phone #top .ic{width:34px;height:34px}
+body.phone #top .ic svg,body.phone #save svg{width:18px;height:18px}
+body.phone #save{width:36px;height:36px}
+body.phone #fmts{margin-left:6px;gap:3px}body.phone #fmts button{padding:6px 7px;font-size:10.5px}
 
 /* canvas */
 #wrap{position:fixed;left:0;right:0;top:calc(var(--top) + env(safe-area-inset-top));bottom:calc(var(--bot) + env(safe-area-inset-bottom));
