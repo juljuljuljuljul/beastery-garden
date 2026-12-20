@@ -26,6 +26,14 @@ svg{display:block}
 #top .sp{flex:1}
 #save{font:400 13px/1 var(--mono);letter-spacing:.12em;padding:11px 16px;border-radius:999px;background:var(--red);color:#fff}
 #save:disabled{background:#2a2f2b;color:#6d6a64;cursor:default}
+#save .i{display:none}
+body.phone #save{width:44px;height:44px;padding:0;display:grid;place-items:center}
+body.phone #save .t{display:none}body.phone #save .i{display:block}
+#fmts{display:flex;gap:4px;margin-left:10px}
+#fmts button{padding:7px 10px;border-radius:999px;border:1px solid #ece6dc26;color:var(--dim);font-size:12px;letter-spacing:.04em;line-height:1}
+#fmts button:hover{color:var(--ink)}
+#fmts button[aria-pressed=true]{background:var(--ink);border-color:var(--ink);color:#060807}
+body.phone #fmts{margin-left:4px}body.phone #fmts button{padding:7px 8px;font-size:11px}
 
 /* canvas */
 #wrap{position:fixed;left:0;right:0;top:calc(var(--top) + env(safe-area-inset-top));bottom:calc(var(--bot) + env(safe-area-inset-bottom));
@@ -114,8 +122,10 @@ svg{display:block}
   <a class="ic" href="index.html" aria-label="Back to the garden"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M5 5l14 14M19 5L5 19"/></svg></a>
   <button class="ic" id="undo" aria-label="Undo" disabled><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M9 14L4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11"/></svg></button>
   <button class="ic" id="redo" aria-label="Redo" disabled><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M15 14l5-5-5-5"/><path d="M20 9H9.5a5.5 5.5 0 0 0 0 11H13"/></svg></button>
+  <button class="ic" id="clear" aria-label="Clear everything" disabled><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" stroke-linecap="round"><path d="M9 20h11"/><path d="M4.6 14.9l8.8-8.8a1.5 1.5 0 0 1 2.1 0l3.4 3.4a1.5 1.5 0 0 1 0 2.1L12 18.5 9 20l-4.4-4.4a.8.8 0 0 1 0-.7z"/><path d="M9 10.5l5.5 5.5"/></svg></button>
+  <div id="fmts" role="group" aria-label="Picture format"></div>
   <div class="sp"></div>
-  <button id="save" disabled>DOWNLOAD</button>
+  <button id="save" disabled aria-label="Download"><span class="t">DOWNLOAD</span><svg class="i" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4v11M7 10.5l5 5 5-5M5 19.5h14"/></svg></button>
 </div>
 
 <div id="wrap"><div id="cv" aria-label="Your garden frame">
@@ -150,8 +160,12 @@ svg{display:block}
 const $ = id => document.getElementById(id);
 const cv = $('cv'), sel = $('sel'), menu = $('menu'), lay = $('lay'), bot = $('bot'), bin = $('bin');
 const touchy = matchMedia('(hover:none)').matches;
-const portrait = touchy || innerWidth < 700;     // phones 3:4 upright, computers 4:3 lying
-const W = portrait ? 1000 : 1333, H = portrait ? 1333 : 1000;   // frame units
+const phone = touchy || innerWidth < 700;        // phones get the upright and square formats only
+// frame formats in frame units (short side 1000)
+const FORMATS = { '9:16': [1000, 1778], '1:1': [1000, 1000], '4:3': [1333, 1000], '16:9': [1778, 1000] };
+const FMT_LIST = phone ? ['9:16', '1:1'] : ['9:16', '1:1', '4:3', '16:9'];
+let fmt = phone ? '9:16' : '4:3', [W, H] = FORMATS[fmt];
+document.body.classList.toggle('phone', phone);
 // the same sky is painted on screen and in the download
 const paintSky = (x, w, h) => {
   x.fillStyle = '#0c1510'; x.fillRect(0, 0, w, h);   // flat, very dark green
@@ -176,15 +190,25 @@ const ratio = k => SIZE[k][1] / SIZE[k][0];
 
 // ---------- history ----------
 let past = [], future = [];
-const snap = () => JSON.stringify(pcs);
+const snap = () => JSON.stringify({ f: fmt, p: pcs });
 let last = snap();
 const commit = () => { const s = snap(); if (s === last) return; past.push(last); future = []; last = s; ui(); };
-const restore = s => { pcs = JSON.parse(s); last = s; selId = null; render(true); ui(); };
+const restore = s => { const o = JSON.parse(s); pcs = o.p; last = s; selId = null; setFormat(o.f, false); render(true); ui(); };
+// change frame format: pieces keep their place relative to the frame's centre
+const setFormat = (f, move = true) => {
+  if (!FORMATS[f]) return;
+  const [nw, nh] = FORMATS[f];
+  if (move && f !== fmt) for (const p of pcs) { p.x += (nw - W) / 2; p.y += (nh - H) / 2; }
+  fmt = f; [W, H] = FORMATS[f];
+  for (const b of document.querySelectorAll('#fmts button')) b.setAttribute('aria-pressed', b.dataset.f === f);
+  fit(); render(true);
+};
+$('clear').onclick = () => { if (!pcs.length) return; pcs = []; selId = null; render(true); commit(); openDrawer(); };
 $('undo').onclick = () => { if (past.length) { future.push(last); restore(past.pop()); } };
 $('redo').onclick = () => { if (future.length) { past.push(last); restore(future.pop()); } };
 const ui = () => {
   $('undo').disabled = !past.length; $('redo').disabled = !future.length;
-  $('save').disabled = !pcs.length; $('hint').style.display = pcs.length ? 'none' : '';
+  $('save').disabled = !pcs.length; $('clear').disabled = !pcs.length; $('hint').style.display = pcs.length ? 'none' : '';
 };
 
 // ---------- drawing ----------
@@ -425,6 +449,8 @@ $('outx').onclick = () => $('out').classList.remove('on');
 { const d = {"Trees":[["tree_crown",759,701],["tree_coral",567,955],["tree_coral2",638,1100],["tree_branch",474,1100],["tree_umb",487,1100],["tree_feather",588,1100],["tree_palm2",558,1100],["tree_t1",476,1100],["tree_t2",521,1100],["tree_t3",613,1100],["tr_palm",568,1000],["n53",582,847],["n40",594,1000],["n55",900,900],["n58",774,690],["n62",616,991],["owl_tree2",1100,976],["bush_round",667,800],["bush_mound",1000,742],["bush_fern",1000,751],["bush_leaf",470,800]],"Flowers":[["fl_chrys",485,502],["fl_wavy",580,1000],["fl_sun",455,1000],["fl_thin_red",358,1000],["fl_thin_white",240,1000],["fl_thistle",641,720],["fl_tulip",613,1000],["fl_outline",658,1000],["fl_stripe",585,667],["fl_vase",581,1000],["fl_vasepalm",553,1000],["f_lily",602,800],["f_mum",423,800],["f_reed",822,1000],["n50",474,800],["h_vine2",545,994],["h_leafbunch",456,1000],["h_eyes",568,1000],["h_branch",492,1000],["h_balls",607,1000],["h_pods3",578,1000],["h_pods",514,995],["h_pods2",458,1000],["h_vine3",404,1000]],"Fruit":[["fruit_lace",554,1000],["n02",394,700],["n04",460,700],["n05",371,700],["n09",305,600],["n27",301,600],["n29",322,600]],"Animals":[["bat_pale",477,1000],["goat_whole",478,800],["n23",440,903],["n26",430,800],["sloth",864,1000],["n31",365,600],["monkey_hang2",328,1100],["chi_whole",800,742],["cat_whole",582,800],["leopard_bush",1001,600],["butterfly",997,800],["parrot",765,800],["peacock2",347,800],["rhino",723,800],["dog_mine",831,900],["rabbit_peek",625,900],["n17",680,900],["n13",464,797],["n18",469,896],["n22",458,797],["heron",542,900],["leopard_whole",697,420],["monkey_hang",268,1100],["monkey_whole",283,657],["rabbit",544,796]],"Misc":[["moon",272,400],["lantern",616,1100],["h_mobile",560,1000],["eye_flower",528,1100],["n46",456,800],["trunk_a",396,1100],["trunk_b",589,1100],["trunk_c",204,1100],["house",812,842],["moon_sky",1357,681],["mount_snow",1400,691],["mount_zebra",1400,519],["mount_dark",1400,718]]};
   ITEMS = d; for (const c in d) for (const [k, w, h] of d[c]) SIZE[k] = [w, h];
   tabs.innerHTML = Object.keys(d).map(c => `<button role="tab" data-c="${c}">${c.toUpperCase()}</button>`).join('');
+  $('fmts').innerHTML = FMT_LIST.map(f => `<button data-f="${f}" aria-pressed="${f === fmt}">${f}</button>`).join('');
+  $('fmts').onclick = e => { const b = e.target.closest('button'); if (b && b.dataset.f !== fmt) { setFormat(b.dataset.f); commit(); } };
   fill(); fit(); ui(); setTimeout(openDrawer, 250);       // an empty frame starts with the drawer open
 }
 }
