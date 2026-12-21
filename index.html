@@ -75,6 +75,9 @@ header{position:fixed;top:0;left:0;right:0;display:flex;justify-content:space-be
 .tlink:hover{color:#fff}
 .tlink:focus-visible{outline:2px solid var(--glow);outline-offset:4px}
 #count.done{color:var(--red)}
+#cwrap{display:flex;align-items:center;gap:18px}
+#again{pointer-events:auto}
+#again[hidden]{display:none}
 #mute{pointer-events:auto;width:28px;height:28px;padding:0;border:0;background:none;color:var(--ink);cursor:pointer;display:grid;place-items:center}
 #mute:hover{color:#fff}
 #mute:focus-visible{outline:2px solid var(--glow);outline-offset:3px}
@@ -119,6 +122,8 @@ body.gal header{background:var(--bg);padding-bottom:18px}
   #count,.tlink,#toast,#load,#load button{font-size:10.5px}
   #ggrid .nm{font-size:10px;margin-top:10px}
   #mute svg{width:14px;height:14px}
+  #cwrap{position:relative}
+  #again{position:absolute;left:0;top:100%;margin-top:6px}   /* start over goes under the counter, the top line stays as it is */
 }
 </style>
 </head>
@@ -139,7 +144,7 @@ body.gal header{background:var(--bg);padding-bottom:18px}
   <div id="lamp" class="lantern"><img class="body" src="a/lantern.webp" alt=""><img class="flame" src="a/lantern_flame.webp" alt=""></div>
 </div>
 <header>
-  <div id="count">0/0 animals found</div>
+  <div id="cwrap"><div id="count">0/0 animals found</div><button class="tlink" id="again" hidden>START OVER</button></div>
   <div id="hright">
   <a class="tlink" id="toPlay" href="play.html">PLAY</a>
   <button class="tlink" id="openGallery">GALLERY</button>
@@ -446,9 +451,18 @@ const counter = () => {
   const n = [...found].filter(id => creatures.some(c => c.id === id)).length;
   $('count').textContent = `${n}/${total} animals found`;
   $('count').classList.toggle('done', n === total);
+  $('again').hidden = n !== total;
   return n;
 };
 counter();
+// everything found: start over and discover them all again
+$('again').onclick = () => {
+  found.clear();
+  try { localStorage.removeItem('mg-found-2'); } catch (e) {}
+  const t = performance.now() + 2000;          // nothing under the lantern right now counts straight away
+  creatures.forEach(c => { c.lit = t; });
+  counter();
+};
 
 let toastT;
 const toast = text => {
