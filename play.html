@@ -69,13 +69,6 @@ body.phone #fmts{margin-left:6px;gap:3px}body.phone #fmts button{padding:6px 7px
 #menu button:hover{background:#0000000f}
 #menu button:disabled{opacity:.3}
 
-/* layer indicator while holding (touch) */
-#lay{position:absolute;left:12px;top:50%;width:62px;height:62px;margin-top:-31px;border-radius:50%;background:#ece6dcee;color:#060807;
-  display:grid;place-items:center;opacity:0;transition:opacity .15s;pointer-events:none;z-index:4}
-#lay.on{opacity:1}
-#lay b{display:block;height:5px;border-radius:3px;background:#060807;margin:3px auto}
-#lay b.a{width:16px;opacity:.45}#lay b.b{width:28px}
-#lay.back b.a{width:28px;opacity:1}#lay.back b.b{width:16px;opacity:.45}
 
 /* bottom: add button / bin */
 #bot{position:fixed;left:0;right:0;bottom:0;height:calc(var(--bot) + env(safe-area-inset-bottom));padding-bottom:env(safe-area-inset-bottom);
@@ -138,7 +131,6 @@ body.phone #fmts{margin-left:6px;gap:3px}body.phone #fmts button{padding:6px 7px
   <canvas id="sky"></canvas>
   <div id="hint">add a drawing with +</div>
   <div id="sel"><b data-h="rot" data-c="nw"></b><b data-h="rot" data-c="ne"></b><b data-h="rot" data-c="sw"></b><b data-h="rot" data-c="se"></b><i data-h="nw"></i><i data-h="ne"></i><i data-h="sw"></i><i data-h="se"></i></div>
-  <div id="lay"><div><b class="a"></b><b class="b"></b></div></div>
   <div id="menu" role="toolbar" aria-label="Selected drawing">
     <button id="mDel" aria-label="Delete"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 7h16M9 7V4.5h6V7M6.5 7l1 13h9l1-13M12 11v5"/></svg></button>
     <button id="mDup" aria-label="Duplicate"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" stroke-linecap="round"><path d="M15 3.5H6A2.5 2.5 0 0 0 3.5 6v9"/><rect x="8" y="8" width="12.5" height="12.5" rx="2.5"/><path d="M14.25 11.5v5.5M11.5 14.25h5.5"/></svg></button>
@@ -165,7 +157,7 @@ body.phone #fmts{margin-left:6px;gap:3px}body.phone #fmts button{padding:6px 7px
 <script>
 {
 const $ = id => document.getElementById(id);
-const cv = $('cv'), sel = $('sel'), menu = $('menu'), lay = $('lay'), bot = $('bot'), bin = $('bin');
+const cv = $('cv'), sel = $('sel'), menu = $('menu'), bot = $('bot'), bin = $('bin');
 const touchy = matchMedia('(hover:none)').matches;
 const phone = touchy || innerWidth < 700;        // phones get the upright and square formats only
 // frame formats in frame units (short side 1000)
@@ -327,7 +319,7 @@ cv.addEventListener('pointerdown', e => {
     const [a, b] = [...pts.values()];
     g = { kind: 'pinch', p: g.p, d0: Math.hypot(a.x - b.x, a.y - b.y), a0: Math.atan2(b.y - a.y, b.x - a.x), w0: g.p.w, r0: g.p.r,
       m0: [(a.x + b.x) / 2, (a.y + b.y) / 2], x0: g.p.x, y0: g.p.y };
-    clearTimeout(lpT); return;
+    clearTimeout(lpT); dropBin(); return;
   }
   if (pts.size > 1) return;
   const p = hit(fx, fy);
@@ -335,10 +327,10 @@ cv.addEventListener('pointerdown', e => {
   g = { kind: 'drag', p, sx: e.clientX, sy: e.clientY, x0: p.x, y0: p.y, moved: false, wasSel: selId === p.id };
   if (e.pointerType !== 'mouse') {
     clearTimeout(lpT);
-    lpT = setTimeout(() => {                         // long press: select, then up/down changes the layer
+    lpT = setTimeout(() => {                         // long press: select it and show its menu
       if (!g || g.moved || g.kind !== 'drag') return;
       selId = p.id; showSel(); if (navigator.vibrate) navigator.vibrate(12);
-      g = { kind: 'layer', p, sy: g.lastY ?? g.sy, i0: pcs.indexOf(p) }; lay.classList.add('on'); lay.classList.remove('back');
+      g = { kind: 'idle', p };
     }, 430);
   }
 });
@@ -372,16 +364,13 @@ cv.addEventListener('pointermove', e => {
     let r = g.r0 + (Math.atan2(e.clientY - g.cy, e.clientX - g.cx) - g.a0) * 180 / Math.PI;
     const snapTo = Math.round(r / 90) * 90; if (Math.abs(r - snapTo) < 4) r = snapTo;   // gentle snap to straight
     g.p.r = r; place(els.get(g.p.id), g.p, s); place(sel, g.p, s); aimTurn(g.p.r);
-  } else if (g.kind === 'layer') {
-    const steps = Math.round((g.sy - e.clientY) / 38);
-    const to = Math.max(0, Math.min(pcs.length - 1, g.i0 + steps)), from = pcs.indexOf(g.p);
-    lay.classList.toggle('back', steps < 0);
-    if (to !== from) { pcs.splice(from, 1); pcs.splice(to, 0, g.p); render(); if (navigator.vibrate) navigator.vibrate(6); }
   }
 });
+const dropBin = () => { bot.classList.remove('dragging'); bin.classList.remove('hot'); };
 const end = e => {
   if (!pts.has(e.pointerId)) return;
   pts.delete(e.pointerId); clearTimeout(lpT);
+  if (pts.size === 0 && !(g && g.kind === 'drag')) dropBin();   // never leave the bin showing once every finger is up
   if (!g) return;
   if (g.kind === 'pinch') { if (pts.size === 0) { g = null; commit(); } else { const p = g.p; g = { kind: 'idle', p }; } return; }
   if (g.kind === 'drag') {
@@ -392,10 +381,10 @@ const end = e => {
     else if (!g.moved && selId && selId !== g.p.id) selId = null;
     showSel();
   }
-  if (g.kind === 'layer') lay.classList.remove('on');
   g = null; commit();
 };
-cv.addEventListener('pointerup', end); cv.addEventListener('pointercancel', end);
+cv.addEventListener('pointerup', end); cv.addEventListener('pointercancel', end); cv.addEventListener('lostpointercapture', end);
+addEventListener('blur', () => { pts.clear(); clearTimeout(lpT); dropBin(); g = null; });
 cv.addEventListener('wheel', e => {                   // trackpad / wheel resizes the selected piece
   const p = pc(selId); if (!p) return; e.preventDefault();
   p.w = Math.max(60, Math.min(3000, p.w * Math.exp(-e.deltaY * .002))); render(); clearTimeout(wT); wT = setTimeout(commit, 300);
