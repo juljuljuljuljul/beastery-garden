@@ -107,9 +107,9 @@ body.gal header{background:var(--bg);padding-bottom:18px}
 #load.gone{opacity:0;pointer-events:none}
 #load .in{display:grid;justify-items:center;gap:26px}
 #load .lantern{--lh:min(190px,26vh)}
-#load button{font:400 15px var(--mono);letter-spacing:.2em;text-transform:lowercase;color:var(--ink);background:none;border:1px solid #ece6dc40;border-radius:999px;padding:12px 28px;cursor:pointer}
+#load button{font:400 15px var(--mono);letter-spacing:.14em;text-transform:uppercase;color:var(--ink);background:none;border:1px solid #ece6dc66;border-radius:999px;padding:12px 28px;cursor:pointer}
 #load button:hover{border-color:#ece6dc99}
-#load button:focus-visible{outline:2px solid var(--glow);outline-offset:3px}
+#load button:focus,#load button:focus-visible{outline:none;border-color:#ece6dcaa}   /* one thin frame, never a second ring */
 @media(prefers-reduced-motion:reduce){.sw,.swt,.swing,.swing img,.flutter img,.lantern .flame,.breathe img,.spider,.fly{animation:none}.peek img{transition:none}}
 @media(hover:none){#stage{cursor:auto}}
 /* type: a touch smaller on desktop, much smaller on phones */
@@ -507,7 +507,7 @@ addEventListener('blur', () => { held = false; });
 const edgeWalk = dt => {
   let f = 0;
   if (held) {
-    const z = Math.max(60, innerWidth * .15);   // the side zone
+    const z = Math.max(72, innerWidth * .18);   // the side zone
     if (lx < z) f = -(1 - Math.max(lx, 0) / z);
     else if (lx > innerWidth - z) f = 1 - Math.max(innerWidth - lx, 0) / z;
   }
@@ -646,7 +646,7 @@ Promise.all([picsReady, soundReady]).then(([, bufs]) => {
   actx.resume().catch(() => {});
   setTimeout(() => {
     if (actx.state === 'running') { startSound(bufs); open(); return; }
-    $('loadn').innerHTML = '<button type="button">enter</button>';
+    $('loadn').innerHTML = '<button type="button">enter garden</button>';
     const btn = loadEl.querySelector('button'); btn.focus();
     btn.onclick = () => { actx.resume().then(() => startSound(bufs)); open(); };
   }, 120);
