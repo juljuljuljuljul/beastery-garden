@@ -613,13 +613,18 @@ const tick = () => {
       if (near) { pe.t = now; pe.el.classList.add('up'); }
       else if (now - pe.t > 1600) pe.el.classList.remove('up');
     }
-    if (!near) c.lit = 0; else if (!c.lit) c.lit = now;
+    if (!near) { c.lit = 0; c.sang = false; } else if (!c.lit) c.lit = now;
     if (near && now - c.lit > 550 && Math.abs(tcam - cam) < 4 && !found.has(c.id)) {
       found.add(c.id);
       try { localStorage.setItem('mg-found-2', JSON.stringify([...found])); } catch (e) {}
       const n = counter();
       toast(`${c.name} found`);
-      sing(c.name);
+      sing(c.name); c.sang = true; c.sangAt = now;
+    }
+    // a found animal sings again when the lantern comes back to it: once per visit, never twice within six seconds
+    else if (near && !c.sang && now - c.lit > 550 && Math.abs(tcam - cam) < 4 && found.has(c.id) && !document.body.classList.contains('gal')) {
+      c.sang = true;
+      if (actx && actx.state === 'running' && now - (c.sangAt || -1e9) > 6000) { c.sangAt = now; sing(c.name); }
     }
   }
   requestAnimationFrame(tick);
