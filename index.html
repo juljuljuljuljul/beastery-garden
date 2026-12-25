@@ -99,6 +99,8 @@ body.gal header{background:var(--bg);padding-bottom:18px}
 @media(max-width:1000px){#ggrid{grid-template-columns:repeat(3,1fr)}}
 @media(max-width:600px){#ggrid{grid-template-columns:repeat(2,1fr);gap:34px 20px}}
 #ggrid li{margin:0}
+#ggrid li:not(.no){cursor:pointer}
+#ggrid li:focus-visible{outline:2px solid var(--glow);outline-offset:14px}
 #ggrid .ph{background:#0d100e;aspect-ratio:3/4;overflow:hidden;outline:1px solid transparent;outline-offset:7px;transition:outline-color .4s}
 #ggrid li:not(.no) .ph{outline-color:var(--ink)}
 #ggrid img{width:100%;height:100%;object-fit:cover;display:block}
@@ -161,6 +163,7 @@ body.gal header{background:var(--bg);padding-bottom:18px}
 </nav>
 <div id="load"><div class="in"><div class="lantern"><img class="body" src="a/lantern.webp" alt=""><img class="flame" src="a/lantern_flame.webp" alt=""></div><div id="loadn">0%</div></div></div>
 
+<script src="a/synth.js"></script>
 <script>
 {
 const W = 32000;                       // world width in units; 1000 units = screen height
@@ -552,6 +555,14 @@ const AC = window.AudioContext || window.webkitAudioContext;
 const actx = AC ? new AC() : null;
 const master = actx && actx.createGain();
 if (master) master.connect(actx.destination);
+// each animal has its own small electronic voice; it follows the mute button like everything else
+const voices = actx && actx.createGain();
+if (voices) { voices.gain.value = .8; voices.connect(master); }
+const sing = name => {
+  if (!actx || !window.animalVoice) return;
+  const go = () => animalVoice(actx, voices, name);
+  if (actx.state === 'running') go(); else actx.resume().then(go).catch(() => {});
+};
 const getBuf = f => fetch(`a/${f}.mp3`).then(r => r.arrayBuffer()).then(b => new Promise((ok, no) => actx.decodeAudioData(b, ok, no)));
 const join = bufs => {
   if (bufs.length === 1) return bufs[0];
@@ -608,6 +619,7 @@ const tick = () => {
       try { localStorage.setItem('mg-found-2', JSON.stringify([...found])); } catch (e) {}
       const n = counter();
       toast(`${c.name} found`);
+      sing(c.name);
     }
   }
   requestAnimationFrame(tick);
@@ -624,6 +636,7 @@ const openGallery = () => {
   [...grid.children].forEach(li => {
     const has = found.has(li.dataset.n); n += has;
     li.classList.toggle('no', !has);
+    if (has) { li.tabIndex = 0; li.setAttribute('role', 'button'); } else { li.removeAttribute('tabindex'); li.removeAttribute('role'); }
     li.querySelector('.nm').textContent = li.dataset.n;
     li.querySelector('img').alt = has ? li.dataset.n : li.dataset.n + ', not found yet';
   });
@@ -633,6 +646,9 @@ const openGallery = () => {
 const galBtn = $('openGallery');
 const closeGallery = () => { gal.hidden = true; document.body.classList.remove('gal'); galBtn.textContent = 'GALLERY'; };
 galBtn.onclick = () => gal.hidden ? openGallery() : closeGallery();
+// a found animal sings again when its picture is clicked; the ones still hidden stay silent
+grid.addEventListener('click', e => { const li = e.target.closest('li:not(.no)'); if (li) sing(li.dataset.n); });
+grid.addEventListener('keydown', e => { if (e.key !== 'Enter' && e.key !== ' ') return; const li = e.target.closest('li:not(.no)'); if (li) { e.preventDefault(); sing(li.dataset.n); } });
 $('openGallery').addEventListener('pointerdown', e => e.stopPropagation());
 $('toPlay').addEventListener('pointerdown', e => e.stopPropagation());
 addEventListener('keydown', e => { if (e.key === 'Escape' && !gal.hidden) closeGallery(); });
