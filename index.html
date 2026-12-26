@@ -424,6 +424,7 @@ const total = creatures.length;
 creatures.forEach(c => {
   const o = main.find(m => m.name === c.id);
   c.r = o ? (o.at ? 160 : Math.max(wOf(o.k, o.h), o.h) * .42) : 90;
+  c.hw = o ? (o.at ? 110 : wOf(o.k, o.h) / 2) : 120;             // half its width
 });
 
 // stars and fireflies
@@ -436,6 +437,7 @@ document.getElementById('flies').innerHTML = Array.from({length:150}, () =>
 // state
 const $ = id => document.getElementById(id);
 const stage = $('stage'), root = document.documentElement;
+let K = 0;                             // how far this screen's middle is from the middle the garden was composed around
 let u = 1, cam = 0, tcam = 0, viewW = 0, lx = innerWidth * .42, ly = innerHeight * .58;
 let found = new Set();
 try { found = new Set(JSON.parse(localStorage.getItem('mg-found-2') || '[]')); } catch (e) {}
@@ -447,6 +449,9 @@ const size = () => {
   u = innerHeight / 1000;
   root.style.setProperty('--u', u + 'px');
   viewW = innerWidth / u;
+  // every layer lines up on the middle of the screen, so a narrow phone sees the same arrangement as a wide screen
+  // (otherwise the front bushes slide sideways and cover the animals)
+  K = viewW / 2 - 900;
   tcam = Math.min(Math.max(tcam, 0), W - viewW);
 };
 addEventListener('resize', size); size();
@@ -619,18 +624,21 @@ const tick = () => {
   const tNow = performance.now(), dt = Math.min(.05, (tNow - lastT) / 1000); lastT = tNow;
   edgeWalk(dt);
   if (walk) stroll(performance.now()); else cam += (tcam - cam) * (still ? 1 : .09);
-  for (const [el, p] of layers) el.style.transform = `translate3d(${(-cam * p * u).toFixed(1)}px,0,0)`;
+  for (const [el, p] of layers) el.style.transform = `translate3d(${(((1 - p) * K - cam * p) * u).toFixed(1)}px,0,0)`;
   swing();
   const R = Math.min(innerWidth, innerHeight) * .34 * (innerHeight > innerWidth ? 1.65 : 1);
   const now = performance.now();
   for (const c of creatures) {
-    const sx = (c.x - cam * c.p) * u, sy = c.y * u;
-    const near = Math.hypot(sx - gx, sy - gy) < R * (c.peek ? .95 : .75) + c.r * u;
+    const sx = (c.x + (1 - c.p) * K - cam * c.p) * u, sy = c.y * u;
+    let near = Math.hypot(sx - gx, sy - gy) < R * (c.peek ? .95 : .75) + c.r * u;
     if (c.peek) {
       const pe = peekEls[c.id];
       if (near) { pe.t = now; pe.el.classList.add('up'); }
       else if (now - pe.t > 1600) pe.el.classList.remove('up');
     }
+    // it only counts once most of the animal is really on the screen
+    const hw = c.hw * u, seen = Math.min(innerWidth, sx + hw) - Math.max(0, sx - hw) >= .7 * Math.min(2 * hw, innerWidth);
+    near = near && seen;
     if (!near) { c.lit = 0; c.sang = false; } else if (!c.lit) c.lit = now;
     if (near && now - c.lit > 550 && Math.abs(tcam - cam) < 4 && !found.has(c.id)) {
       found.add(c.id);

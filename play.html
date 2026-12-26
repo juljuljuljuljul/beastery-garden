@@ -300,29 +300,46 @@ const add = k => {
 };
 
 // ---------- pointer handling ----------
+// the piece whose picture is closest to a point on the screen, if it is within `reach` pixels
+const nearest = (cx, cy, reach) => {
+  let best = null, bd = reach;
+  for (let i = pcs.length - 1; i >= 0; i--) {
+    const p = pcs[i], b = els.get(p.id).getBoundingClientRect();
+    if (Math.max(b.width, b.height) > 130) continue;      // big pieces are easy to touch directly
+    const d = Math.hypot(Math.max(b.left - cx, 0, cx - b.right), Math.max(b.top - cy, 0, cy - b.bottom));
+    if (d < bd) { bd = d; best = p; }
+  }
+  return best;
+};
 const pts = new Map();     // pointerId -> {x,y}
 let g = null;              // current gesture
 const overBin = e => { const b = bin.getBoundingClientRect(); return e.clientX > b.left - 24 && e.clientX < b.right + 24 && e.clientY > b.top - 30 && e.clientY < b.bottom + 24; };
 
 cv.addEventListener('pointerdown', e => {
-  if (e.target.closest('#menu')) return;
+  if (e.target.closest('#menu') && !(pts.size && g && g.p)) return;
   try { cv.setPointerCapture(e.pointerId); } catch (err) {}
   const [fx, fy] = frameXY(e); pts.set(e.pointerId, { x: e.clientX, y: e.clientY });
   const h = e.target.dataset && e.target.dataset.h;
-  if (h && selId) {                                   // corner or rotate handle
+  if (h && selId && pts.size === 1) {                                   // corner or rotate handle
     const p = pc(selId); const b = cv.getBoundingClientRect(), s = b.width / W;
     const cx = b.left + p.x * s, cy = b.top + p.y * s;
     g = { kind: h === 'rot' ? 'rot' : 'size', p, cx, cy, d0: Math.hypot(e.clientX - cx, e.clientY - cy), w0: p.w, r0: p.r, a0: Math.atan2(e.clientY - cy, e.clientX - cx) };
     return;
   }
+  // two fingers around a small piece: neither lands on it, so take the piece between them
+  if (pts.size === 2 && !g && e.pointerType !== 'mouse') {
+    const [a, b] = [...pts.values()], p = nearest((a.x + b.x) / 2, (a.y + b.y) / 2, Math.hypot(a.x - b.x, a.y - b.y) / 2 + 30);
+    if (p) g = { kind: 'idle', p };
+  }
   if (pts.size === 2 && g && g.p) {                    // second finger: pinch the piece
     const [a, b] = [...pts.values()];
     g = { kind: 'pinch', p: g.p, d0: Math.hypot(a.x - b.x, a.y - b.y), a0: Math.atan2(b.y - a.y, b.x - a.x), w0: g.p.w, r0: g.p.r,
       m0: [(a.x + b.x) / 2, (a.y + b.y) / 2], x0: g.p.x, y0: g.p.y };
-    clearTimeout(lpT); dropBin(); return;
+    clearTimeout(lpT); dropBin(); menu.classList.remove('on'); return;
   }
   if (pts.size > 1) return;
-  const p = hit(fx, fy);
+  // a fingertip is wider than a tiny piece: just beside it is close enough
+  const p = hit(fx, fy) || (e.pointerType !== 'mouse' ? nearest(e.clientX, e.clientY, 22) : null);
   if (!p) { selId = null; showSel(); g = null; return; }
   g = { kind: 'drag', p, sx: e.clientX, sy: e.clientY, x0: p.x, y0: p.y, moved: false, wasSel: selId === p.id };
   if (e.pointerType !== 'mouse') {
@@ -372,7 +389,9 @@ const end = e => {
   pts.delete(e.pointerId); clearTimeout(lpT);
   if (pts.size === 0 && !(g && g.kind === 'drag')) dropBin();   // never leave the bin showing once every finger is up
   if (!g) return;
-  if (g.kind === 'pinch') { if (pts.size === 0) { g = null; commit(); } else { const p = g.p; g = { kind: 'idle', p }; } return; }
+  if (g.kind === 'pinch') { if (pts.size === 0) { g = null; commit(); } else {          // one finger lifted: the other keeps holding the piece
+    const p = g.p, [q] = [...pts.values()]; g = { kind: 'drag', p, sx: q.x, sy: q.y, x0: p.x, y0: p.y, moved: false };
+  } return; }
   if (g.kind === 'drag') {
     bot.classList.remove('dragging');
     if (g.moved && overBin(e)) { bin.classList.remove('hot'); remove(g.p.id); g = null; return; }
@@ -383,6 +402,16 @@ const end = e => {
   }
   g = null; commit();
 };
+// while one finger holds a piece, the second finger may land anywhere on the screen, even over the bars
+addEventListener('pointerdown', e => {
+  if (e.pointerType === 'mouse' || cv.contains(e.target) || pts.size !== 1 || !g || !g.p) return;
+  e.preventDefault(); e.stopPropagation();
+  try { cv.setPointerCapture(e.pointerId); } catch (err) {}
+  cv.dispatchEvent(new PointerEvent('pointerdown', { pointerId: e.pointerId, pointerType: e.pointerType, clientX: e.clientX, clientY: e.clientY }));
+}, true);
+// the page itself never zooms or scrolls under a gesture
+addEventListener('gesturestart', e => e.preventDefault());
+addEventListener('touchmove', e => { if (pts.size) e.preventDefault(); }, { passive: false });
 cv.addEventListener('pointerup', end); cv.addEventListener('pointercancel', end); cv.addEventListener('lostpointercapture', end);
 addEventListener('blur', () => { pts.clear(); clearTimeout(lpT); dropBin(); g = null; });
 cv.addEventListener('wheel', e => {                   // trackpad / wheel resizes the selected piece
@@ -429,6 +458,17 @@ $('grab').addEventListener('pointerup', e => { drawer.style.transition = ''; dra
 
 // ---------- ground and download ----------
 const loadImg = src => new Promise(ok => { const i = new Image(); i.onload = () => ok(i); i.onerror = () => ok(null); i.src = src; });
+let shot = null, shotUrl = '';
+// phones: SAVE PNG opens the phone's own share sheet, which has Save Image; elsewhere it is a plain download
+$('outa').onclick = async e => {
+  if (!touchy) return;
+  const f = shot && new File([shot], 'my-beastery-garden.png', { type: 'image/png' });
+  const byHand = () => { $('outp').textContent = 'press and hold the picture, then choose save'; };
+  if (!f || !navigator.canShare || !navigator.canShare({ files: [f] })) { byHand(); return; }
+  e.preventDefault();
+  try { await navigator.share({ files: [f] }); }
+  catch (err) { if (err.name !== 'AbortError') byHand(); }
+};
 $('save').onclick = async () => {
   const k = 1.5, OW = Math.round(W * k), OH = Math.round(H * k);
   const c = document.createElement('canvas'); c.width = OW; c.height = OH; const x = c.getContext('2d');
@@ -438,15 +478,17 @@ $('save').onclick = async () => {
     const w = p.w * k, h = w * ratio(p.k);
     x.save(); x.translate(p.x * k, p.y * k); x.rotate(p.r * Math.PI / 180); if (p.f) x.scale(-1, 1); x.drawImage(im, -w / 2, -h / 2, w, h); x.restore();
   }
-  const url = c.toDataURL('image/png');
-  const out = $('out'); out.querySelector('img').src = url; $('outa').href = url;
-  $('outp').textContent = touchy ? 'press and hold the picture to save it' : '';
+  shot = await new Promise(ok => c.toBlob(ok, 'image/png'));
+  if (shotUrl) URL.revokeObjectURL(shotUrl);
+  const url = shotUrl = URL.createObjectURL(shot);
+  const out = $('out'); out.querySelector('img').src = c.toDataURL('image/png'); $('outa').href = url;
+  $('outp').textContent = '';
   out.classList.add('on');
 };
 $('outx').onclick = () => $('out').classList.remove('on');
 
 // ---------- start ----------
-{ const d = {"Trees":[["tree_crown",759,701],["tree_coral",567,955],["tree_coral2",638,1100],["tree_branch",474,1100],["tree_umb",487,1100],["tree_feather",588,1100],["tree_palm2",558,1100],["tree_t1",359,1086],["tree_t2",521,1100],["tree_t3",613,1100],["tr_palm",568,1000],["n53",582,847],["n40",594,1000],["n55",900,900],["n58",774,690],["n62",616,991],["owl_tree2",1100,976],["bush_round",667,800],["bush_mound",1000,742],["bush_fern",1000,751],["bush_leaf",470,800]],"Flowers":[["fl_chrys",485,502],["fl_wavy",580,1000],["fl_sun",455,1000],["fl_thin_red",358,1000],["fl_thin_white",240,1000],["fl_thistle",641,720],["fl_tulip",613,1000],["fl_outline",658,1000],["fl_stripe",585,667],["fl_vase",581,1000],["fl_vasepalm",553,1000],["f_lily",602,800],["f_mum",423,800],["f_reed",822,1000],["n50",474,800],["h_vine2",545,994],["h_leafbunch",456,1000],["h_eyes",568,1000],["h_branch",492,1000],["h_balls",607,1000],["h_pods3",578,1000],["h_pods",514,995],["h_pods2",458,1000],["h_vine3",404,1000],["vase_flowers",749,1171]],"Fruit":[["fruit_lace",554,1000],["n02",394,700],["n04",460,700],["n05",371,700],["n09",305,600],["n27",301,600],["n29",321,641],["sphere_dash",852,835],["eye_fruit",1230,869],["apple_dash",984,860],["pear",738,1296]],"Animals":[["bat_pale",477,1000],["goat_whole",478,800],["n23",440,903],["n26",430,800],["sloth",864,1000],["n31",365,600],["monkey_hang2",328,1100],["chi_whole",800,742],["cat_whole",582,800],["leopard_bush",1001,600],["butterfly",997,800],["parrot",765,800],["peacock2",347,800],["rhino",723,800],["dog_mine",831,900],["rabbit_peek",625,900],["n17",680,900],["n13",464,797],["n18",469,896],["n22",458,797],["heron",542,900],["leopard_whole",697,420],["monkey_hang",268,1100],["monkey_whole",283,657],["rabbit",544,796]],"Misc":[["moon",272,400],["lantern",616,1100],["h_mobile",560,1000],["eye_flower",528,1100],["n46",456,800],["trunk_a",396,1100],["trunk_b",589,1100],["trunk_c",204,1100],["house",811,833],["moon_sky",1357,681],["mount_snow",1400,691],["mount_zebra",1400,519],["mount_dark",1400,718],["cave_dome",1069,612],["cave_arch",1314,632],["cactus_arms",743,1400],["ground_dark",1216,738],["ground_white",1312,745],["cloud_big",889,253],["cloud_small",401,125]]};
+{ const d = {"Trees":[["tree_crown",759,701],["tree_coral",567,955],["tree_coral2",638,1100],["tree_branch",474,1100],["tree_umb",487,1100],["tree_feather",588,1100],["tree_palm2",558,1100],["tree_t1",359,1086],["tree_t2",521,1100],["tree_t3",613,1100],["tr_palm",568,1000],["n53",582,847],["n40",594,1000],["n55",900,900],["n58",774,690],["n62",616,991],["owl_tree2",1100,976],["bush_round",667,800],["bush_mound",1000,742],["bush_fern",1000,751],["bush_leaf",470,800]],"Flowers":[["fl_chrys",485,502],["fl_wavy",580,1000],["fl_sun",455,1000],["fl_thin_red",358,1000],["fl_thin_white",240,1000],["fl_thistle",641,720],["fl_tulip",613,1000],["fl_outline",658,1000],["fl_stripe",585,667],["fl_vase",581,1000],["fl_vasepalm",553,1000],["f_lily",602,800],["f_mum",423,800],["f_reed",822,1000],["n50",474,800],["h_vine2",545,994],["h_leafbunch",456,1000],["h_eyes",568,1000],["h_branch",492,1000],["h_balls",607,1000],["h_pods3",578,1000],["h_pods",514,995],["h_pods2",458,1000],["h_vine3",404,1000],["vase_flowers",749,1171]],"Fruit":[["fruit_lace",554,1000],["n02",394,700],["n04",460,700],["n05",371,700],["n09",305,600],["n27",301,600],["n29",321,641],["sphere_dash",852,835],["eye_fruit",1230,869],["apple_dash",984,860],["pear",738,1296]],"Animals":[["bat_pale",477,1000],["goat_whole",478,800],["n23",440,903],["n26",430,800],["sloth",864,1000],["n31",365,600],["monkey_hang2",328,1100],["chi_whole",800,742],["cat_whole",582,800],["leopard_bush",1001,600],["butterfly",997,800],["parrot",765,800],["peacock2",347,800],["rhino",723,800],["dog_mine",831,900],["rabbit_peek",625,900],["n17",680,900],["n13",464,797],["n18",469,896],["n22",458,797],["heron",542,900],["leopard_whole",697,420],["monkey_whole",283,657],["rabbit",544,796]],"Misc":[["moon",272,400],["lantern",616,1100],["h_mobile",560,1000],["eye_flower",528,1100],["n46",456,800],["trunk_a",396,1100],["trunk_b",589,1100],["trunk_c",204,1100],["house",811,833],["moon_sky",1357,681],["mount_snow",1400,691],["mount_zebra",1400,519],["mount_dark",1400,718],["cave_dome",1069,612],["cave_arch",1314,632],["cactus_arms",743,1400],["ground_dark",1216,738],["ground_white",1312,745],["cloud_big",889,253],["cloud_small",401,125]]};
   ITEMS = d; for (const c in d) for (const [k, w, h] of d[c]) SIZE[k] = [w, h];
   tabs.innerHTML = Object.keys(d).map(c => `<button role="tab" data-c="${c}">${c.toUpperCase()}</button>`).join('');
   $('fmts').innerHTML = FMT_LIST.map(f => `<button data-f="${f}" aria-pressed="${f === fmt}">${f}</button>`).join('');
