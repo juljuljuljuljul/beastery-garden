@@ -87,6 +87,7 @@ header{position:fixed;top:0;left:0;right:0;display:flex;justify-content:space-be
 #toast.on{opacity:1;transform:translate(-50%,0)}
 nav button{position:fixed;bottom:max(22px,env(safe-area-inset-bottom));width:32px;height:32px;padding:0;
   border:0;background:none;color:var(--ink);cursor:pointer;display:grid;place-items:center;filter:drop-shadow(0 1px 4px #000)}
+nav button::before{content:"";position:absolute;inset:-20px}   /* easier to hit; the lantern waits outside it */
 nav button:hover{color:#fff}
 nav button:focus-visible{outline:2px solid var(--glow);outline-offset:3px}
 #prev{left:max(20px,4vw)}#next{right:max(20px,4vw)}
@@ -523,19 +524,36 @@ stage.addEventListener('pointerleave', e => { if (e.pointerType === 'mouse') hel
 addEventListener('blur', () => { held = false; });
 const edgeWalk = dt => {
   let f = 0;
-  if (held) {
+  // the bottom corners belong to the arrows: there, and while an arrow walk is under way, the lantern never pushes
+  const corner = ly > innerHeight - 110;
+  if (held && !walk && !corner) {
     const z = Math.max(72, innerWidth * .18);   // the side zone
     if (lx < z) f = -(1 - Math.max(lx, 0) / z);
     else if (lx > innerWidth - z) f = 1 - Math.max(innerWidth - lx, 0) / z;
   }
   const want = Math.sign(f) * f * f * innerWidth * .6;   // px per second: slow at the zone's start, up to 0.6 screen/s at the very edge
   ev += (want - ev) * Math.min(1, dt * 3);                  // ease in and out, never a jolt
-  if (Math.abs(ev) < .5 && !f) { ev = 0; return; }
+  if (walk || (Math.abs(ev) < .5 && !f)) { ev = 0; return; }
   tcam += ev * dt / u; clamp();
 };
-stage.addEventListener('wheel', e => { e.preventDefault(); tcam += (Math.abs(e.deltaX) > Math.abs(e.deltaY) ? e.deltaX : e.deltaY) / u * .9; clamp(); }, { passive: false });
+stage.addEventListener('wheel', e => { e.preventDefault(); if (walk) { walk = null; tcam = cam; } tcam += (Math.abs(e.deltaX) > Math.abs(e.deltaY) ? e.deltaX : e.deltaY) / u * .9; clamp(); }, { passive: false });
 const clamp = () => { tcam = Math.min(Math.max(tcam, 0), W - viewW); };
-const step = d => { tcam += d * viewW * .6; clamp(); };
+// an arrow takes one unhurried stroll: it eases in, eases out, and a second press flows on from the speed it already has
+let walk = null;
+const step = d => {
+  const now = performance.now(), v = walk ? walk.v : 0;
+  tcam += d * viewW * .6; clamp();
+  if (still || Math.abs(tcam - cam) < 1) { walk = null; return; }
+  walk = { from: cam, v0: v, v, t0: now, T: 1.5 + 1.1 * Math.min(1.5, Math.abs(tcam - cam) / (viewW * .6)) };
+};
+const stroll = now => {
+  const s = Math.min(1, (now - walk.t0) / 1000 / walk.T), d = tcam - walk.from, k = walk.v0 * walk.T;
+  // starts at the speed it had (usually none) and ends at rest, with no sudden change in between
+  const at = s => walk.from + k * (s - 6 * s ** 3 + 8 * s ** 4 - 3 * s ** 5) + d * (10 * s ** 3 - 15 * s ** 4 + 6 * s ** 5);
+  walk.v = (at(Math.min(1, s + .001)) - at(s)) / (.001 * walk.T);
+  cam = at(s);
+  if (s >= 1) { cam = tcam; walk = null; }
+};
 $('prev').onclick = () => step(-1);
 $('next').onclick = () => step(1);
 addEventListener('keydown', e => {
@@ -600,7 +618,7 @@ let lastT = performance.now();
 const tick = () => {
   const tNow = performance.now(), dt = Math.min(.05, (tNow - lastT) / 1000); lastT = tNow;
   edgeWalk(dt);
-  cam += (tcam - cam) * (still ? 1 : .09);
+  if (walk) stroll(performance.now()); else cam += (tcam - cam) * (still ? 1 : .09);
   for (const [el, p] of layers) el.style.transform = `translate3d(${(-cam * p * u).toFixed(1)}px,0,0)`;
   swing();
   const R = Math.min(innerWidth, innerHeight) * .34 * (innerHeight > innerWidth ? 1.65 : 1);
